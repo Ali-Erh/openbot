@@ -242,6 +242,7 @@ import {
 } from "./browser-profile-service";
 import { BrowserViewClient } from "./browser-view-client";
 import { BrowsingMemoryPreferenceStore } from "./browsing-memory-preference-store";
+import { withBundledRuntimeLists } from "./bundled-runtime-lists";
 import { BusyMessageModePreferenceStore } from "./busy-message-mode-preference-store";
 import {
   type CacheExpiryCompactionControl,
@@ -324,7 +325,7 @@ import {
   readDevelopmentHostEmail,
   startDevelopmentRemoteRole,
 } from "./development-remote-bootstrap";
-import { DOWNLOAD_URL } from "./download-url";
+import { APP_UPDATES_AVAILABLE, DOWNLOAD_URL } from "./download-url";
 import { performDynamicIslandCriticalAction } from "./dynamic-island-actions";
 import { DynamicIslandFailed, DynamicIslandWindowController, toDynamicIslandFailed } from "./dynamic-island-window";
 import type { EmailError, EmailService } from "./email/email-operations";
@@ -2268,6 +2269,7 @@ export async function createApplicationServices({
     root: providerRuntimesRoot,
     downloadRoot: providerDownloads,
     hermesInstaller,
+    fetchImpl: withBundledRuntimeLists((input, init) => fetch(input, init)),
     ...(processLauncher ? { launchProcess: processLauncher.launch } : {}),
     providerFails: (runtime) => {
       const row = service.getStatus().providers?.find((provider) => provider.id === runtime);
@@ -4091,7 +4093,7 @@ export async function createApplicationServices({
     app.isPackaged && process.platform === "linux" ? await runCauseEffect(readInstallationMode()) : null;
   const hostRelease = new HostReleaseService({
     currentVersion: app.getVersion(),
-    packaged: app.isPackaged,
+    packaged: APP_UPDATES_AVAILABLE && app.isPackaged,
     platform: process.platform,
     arch: process.arch,
     environment: process.env,
@@ -5024,7 +5026,7 @@ export async function createApplicationServices({
     throw new Error(`Unsupported analytics platform: ${analyticsPlatform}`);
   }
   performance.mark("openbot:services.remote-desktop");
-  const analyticsEnabled = (app.isPackaged && appVariant === "production") || analyticsCaptureUrl !== null;
+  const analyticsEnabled = analyticsCaptureUrl !== null;
   const analyticsInstallIdFile = join(app.getPath("userData"), ANALYTICS_INSTALL_ID_FILE);
   const readInstallId = () =>
     analyticsEnabled ? readAnalyticsInstallId(analyticsInstallIdFile, Date.now()) : Effect.succeed(null);
@@ -5729,6 +5731,7 @@ export async function createApplicationServices({
   const hostedInstaller =
     containerInstaller || (packagedLinux && hasServerInstaller && existsSync(HOSTED_UPDATE_TRIGGER));
   const updatesEnabled =
+    APP_UPDATES_AVAILABLE &&
     !localServerChild &&
     app.isPackaged &&
     !isNixStoreInstall() &&
@@ -5913,7 +5916,7 @@ export async function createApplicationServices({
   });
   teardown.push(TEARDOWN_ORDER.idleRestart, "the restart when idle", () => idleRestart.dispose());
   const requiredUpdate =
-    app.isPackaged && !localServerChild
+    APP_UPDATES_AVAILABLE && app.isPackaged && !localServerChild
       ? new RequiredUpdate({
           surface: hostedServer || serverModeEnvironment ? "host" : "desktop",
           currentVersion,

@@ -7,7 +7,7 @@ import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect } from "effect";
 import { app, type BrowserWindow, dialog, shell } from "electron";
 import { runCauseEffect } from "../backend/effect-boundary";
-import { DOWNLOAD_URL, RELEASES_URL } from "./download-url";
+import { APP_UPDATES_AVAILABLE, DOWNLOAD_URL, RELEASES_URL } from "./download-url";
 import { UPDATE_HANDOVER_FILE } from "./update-install-guard";
 import { readUpdatePreference, UPDATE_PREFERENCE_FILE } from "./update-preference-store";
 import {
@@ -89,6 +89,7 @@ async function createRecoveryUpdater(
 ): Promise<UpdateService | null> {
   const currentVersion = app.getVersion();
   if (
+    !APP_UPDATES_AVAILABLE ||
     !app.isPackaged ||
     isNixStoreInstall() ||
     !supportsInstalledUpdates(process.platform) ||

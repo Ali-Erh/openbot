@@ -23,7 +23,7 @@ export interface LatestReleaseContext {
   fetch: Fetch;
 }
 
-const BLOCKED_VERSIONS_URL =
+export const BLOCKED_VERSIONS_URL =
   "https://raw.githubusercontent.com/openbot-hub/openbot/main/provider-runtime-blocklist.json";
 export const REMOTE_RUNTIME_LOCK_URL =
   "https://raw.githubusercontent.com/openbot-hub/openbot/main/native-runtime.lock.json";

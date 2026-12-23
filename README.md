@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> This is a modified copy of [openbot-hub/openbot](https://github.com/openbot-hub/openbot). The desktop app
+> does not connect to OpenBot's servers. See [what is different](docs/no-openbot-servers.md). The license
+> did not change: [PolyForm Noncommercial 1.0.0](LICENSE).
+
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="apps/auth-api/public/email/logo-felt-light.png">

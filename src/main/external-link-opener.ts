@@ -14,6 +14,7 @@ import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Result, Schema } from "effect";
 import { windowsSystemTool } from "../backend/cli";
+import { isOpenBotServiceUrl, OpenBotServiceBlockedError } from "./openbot-service-block";
 import { PreferenceStore } from "./preference-file";
 
 const logger = createOpenBotLogger("external-links");
@@ -51,6 +52,9 @@ export class ExternalLinkOpener {
   }
 
   readonly open = Effect.fn("ExternalLinkOpener.open")(function* (this: ExternalLinkOpener, url: string) {
+    if (isOpenBotServiceUrl(url)) {
+      return yield* new ExternalLinkFailure({ cause: new OpenBotServiceBlockedError() });
+    }
     const { preference, platform, onFallback } = this.#dependencies;
     const target = preference.get().target;
     const page = webPage(url);
@@ -74,7 +78,7 @@ export class ExternalLinkOpener {
     url: string,
   ) {
     const { preference, platform } = this.#dependencies;
-    const page = webPage(url);
+    const page = isOpenBotServiceUrl(url) ? null : webPage(url);
     if (preference.get().target.kind === "app" || !page) return yield* this.open(url);
     const chrome = yield* findChrome(platform);
     if (chrome) {

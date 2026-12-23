@@ -3,6 +3,7 @@ import { sourceText } from "@openbot/i18n/source";
 import { app } from "electron";
 import { CentralAuthManager, readCentralAuthApiUrl, readMobileConnectApiUrl } from "./central-auth-manager";
 import type { CompanySignInBrowser } from "./company-sign-in-browser";
+import { createLocalAccount } from "./local-account";
 import {
   createSecretStorage,
   SECRET_STORAGE_KEY_FILE,
@@ -11,6 +12,8 @@ import {
 } from "./secret-storage-cipher";
 import { sessionFetch } from "./session-fetch";
 
+const NO_ACCOUNT_SERVICE_URL = "https://account-service.invalid";
+const LOCAL_ACCOUNT_FILE = "openbot-local-account-v1.json";
 const CENTRAL_AUTH_FILE = "openbot-central-auth-v1.bin";
 
 let userDataSecretStorage: SecretStorage | null = null;
@@ -31,7 +34,7 @@ export function safeStorageCipher(
 export function centralAuthApiUrl(): string {
   return readCentralAuthApiUrl(
     process.env.OPENBOT_AUTH_API_URL,
-    app.isPackaged ? "https://api.openbot.run" : "http://127.0.0.1:3100",
+    app.isPackaged ? NO_ACCOUNT_SERVICE_URL : "http://127.0.0.1:3100",
   );
 }
 
@@ -49,5 +52,7 @@ export function createCentralAuthManager(options: {
     keyringChanged: () => secretStorage().madeKeyFile(),
     ...(options.companySignInBrowser ? { companySignInBrowser: options.companySignInBrowser } : {}),
     confirmSessionAtStart: options.confirmSessionAtStart,
+    localAccount:
+      apiUrl === NO_ACCOUNT_SERVICE_URL ? createLocalAccount(join(app.getPath("userData"), LOCAL_ACCOUNT_FILE)) : null,
   });
 }
