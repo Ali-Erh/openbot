@@ -1740,6 +1740,7 @@ export class ChannelService {
                 lead,
                 prompt,
                 agents.filter((agent) => agent.id !== lead.id),
+                true,
               )
               .pipe(Effect.mapError(channelFailure)),
           );
@@ -3765,31 +3766,22 @@ export class ChannelService {
         typeof args.beforeSequence === "number" && Number.isSafeInteger(args.beforeSequence) && args.beforeSequence >= 0
           ? args.beforeSequence
           : undefined;
-      if (visible.filtered) {
-        const scanned = yield* channelSync(() =>
-          scanHistory(
-            this.store,
-            channelId,
-            reset,
-            beforeSequence,
-            (message) => !isMemberThinking(message) && visible.accept(message),
-          ),
-        );
-        const latest = yield* channelSync(() => this.store.messages(channelId, undefined, 1));
-        return boundedHistoryPage({
-          channel,
-          tasks,
-          messages: scanned.messages,
-          olderCursor: scanned.olderCursor,
-          throughSequence: latest[0]?.sequence ?? 0,
-        });
-      }
-      const page = yield* channelSync(() => this.store.page(channelId, beforeSequence));
-      const shown = page.messages.filter((message) => message.sequence > reset);
+      const scanned = yield* channelSync(() =>
+        scanHistory(
+          this.store,
+          channelId,
+          reset,
+          beforeSequence,
+          (message) => !isMemberThinking(message) && visible.accept(message),
+        ),
+      );
+      const latest = yield* channelSync(() => this.store.messages(channelId, undefined, 1));
       return boundedHistoryPage({
-        ...page,
-        messages: shown.filter((message) => !isMemberThinking(message)),
-        olderCursor: shown.length < page.messages.length ? null : page.olderCursor,
+        channel,
+        tasks,
+        messages: scanned.messages,
+        olderCursor: scanned.olderCursor,
+        throughSequence: latest[0]?.sequence ?? 0,
       });
     }
     const operationId = `tool:${turnId}:${callId}`;

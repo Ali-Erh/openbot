@@ -5,7 +5,7 @@ import type { AgentClient } from "../agent-client";
 import { getArray, getRecord, getString, isRecord } from "../protocol";
 import { providerFailure, providerSync } from "../provider-client-effects";
 
-export const REASONING_ID = /(?::(?:reasoning|thinking|thought)(?::\d+)?|^reasoning:\d+)$/u;
+export const REASONING_ID = /(?:^rs_.+|^reasoning[-:].+|:(?:reasoning|thinking|thought)(?::\d+)?$)/iu;
 
 export function isReasoningItemId(id: string | undefined): boolean {
   return id !== undefined && REASONING_ID.test(id);
