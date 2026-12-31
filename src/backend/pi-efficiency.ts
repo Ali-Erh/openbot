@@ -14,8 +14,27 @@ function deepSeek(provider, model) {
 }
 
 function withoutSerializedThinking(text) {
-  if (!text.startsWith("# Conversation\\n") || !text.includes("\\n\\n[Assistant thinking]: ")) return text;
-  return text.replace(/\\n\\n\\[Assistant thinking\\]: [\\s\\S]*?(?=\\n\\n\\[|\\n\\n#|$)/gu, "");
+  if (!text.includes("[Assistant thinking]: ")) return text;
+  let start = -1;
+  let end = -1;
+  if (text.startsWith("<conversation>\\n")) {
+    start = "<conversation>\\n".length;
+    end = text.indexOf("\\n</conversation>\\n", start);
+  } else {
+    const instructions = "\\n# Instructions\\nThe messages above are earlier context from an ongoing conversation.";
+    const marker = text.indexOf(instructions);
+    if (text.startsWith("# Conversation\\n") && marker >= 0) {
+      start = "# Conversation\\n".length;
+      end = marker;
+    }
+  }
+  if (start < 0 || end < start) return text;
+  const conversation = text.slice(start, end);
+  const stripped = conversation
+    .replace(/^\\[Assistant thinking\\]: [\\s\\S]*?(?:\\n\\n(?=(?:\\[User\\]|\\[Assistant\\]|\\[Assistant thinking\\]|\\[Assistant tool calls\\]|\\[Tool result\\]): )|$)/gu, "")
+    .replace(/\\n\\n\\[Assistant thinking\\]: [\\s\\S]*?(?=\\n\\n(?:\\[User\\]|\\[Assistant\\]|\\[Assistant thinking\\]|\\[Assistant tool calls\\]|\\[Tool result\\]): |$)/gu, "");
+  if (stripped === conversation) return text;
+  return text.slice(0, start) + stripped + text.slice(end);
 }
 
 function withoutPromptThinking(message) {
