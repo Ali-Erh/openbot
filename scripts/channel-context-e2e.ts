@@ -103,7 +103,7 @@ const answer = (message) => {
     case "initialize": return write({ id: message.id, result: {} });
     case "account/read": return write({ id: message.id, result: { account: { type: "chatgpt", email: "codex@example.com" } } });
     case "account/rateLimits/read": return write({ id: message.id, result: { rateLimits: { limitId: "codex", primary: null, secondary: null }, rateLimitsByLimitId: null } });
-    case "model/list": return write({ id: message.id, result: { data: [{ model: "gpt-6-luna", displayName: "GPT-6 Luna", defaultReasoningEffort: "low", supportedReasoningEfforts: [{ reasoningEffort: "none" }, { reasoningEffort: "minimal" }, { reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }] }, { model: "gpt-6-sol", displayName: "GPT-6 Sol", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "none" }, { reasoningEffort: "minimal" }, { reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }] }] } });
+    case "model/list": return write({ id: message.id, result: { data: [{ model: "gpt-6-luna", displayName: "GPT-6 Luna", defaultReasoningEffort: "low", supportedReasoningEfforts: [{ reasoningEffort: "none" }, { reasoningEffort: "minimal" }, { reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }] }, { model: "gpt-6-sol", displayName: "GPT-6 Sol", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "none" }, { reasoningEffort: "minimal" }, { reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }] }, { model: "gpt-6-sol-min", displayName: "GPT-6 Sol Min", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "minimal" }, { reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }] }] } });
     case "plugin/list": return write({ id: message.id, result: { marketplaces: [] } });
     case "config/read": return write({ id: message.id, result: config });
     case "config/batchWrite": return write({ id: message.id, result: {} });
@@ -1398,9 +1398,9 @@ try {
     );
     await settled(channelId2);
     pass(
-      "Channel routing uses no reasoning effort",
-      routingEntry.effort === "none",
-      JSON.stringify(routingEntry.effort),
+      "Channel routing uses the lead model and no reasoning effort",
+      routingEntry.model === "gpt-6-sol" && routingEntry.effort === "none",
+      JSON.stringify({ model: routingEntry.model, effort: routingEntry.effort }),
     );
     pass(
       "Channel routing excludes stored reasoning rows",
@@ -1408,6 +1408,53 @@ try {
         !routingEntry.text.includes("SECRET_STORED_REASONING") &&
         routingEntry.text.includes("VISIBLE_ROUTING_NORMAL"),
       String(routingEntry.text.length),
+    );
+    const minLead = await create("Minlead", "gpt-6-sol-min");
+    const channelId3 = randomUUID();
+    await runCauseEffect(
+      channels().command(
+        {
+          type: "save",
+          operationId: randomUUID(),
+          channelId: channelId3,
+          draft: {
+            name: "min-effort-routing",
+            title: "",
+            instructions: "Ship the release.",
+            members: [minLead, tester].map((agent) => ({ agentId: agent.id })),
+            leadAgentId: minLead.id,
+          },
+        },
+        PERSON,
+      ),
+    );
+    const beforeMinRouting = turnLogs().length;
+    await runCauseEffect(
+      channels().command(
+        {
+          type: "send",
+          operationId: randomUUID(),
+          channelId: channelId3,
+          text: "Route this project question to the right member.",
+          recipientAgentId: null,
+          replyToMessageId: null,
+          attachmentDraftIds: [],
+        },
+        PERSON,
+      ),
+    );
+    const minRoutingEntry = await waitFor("the fallback routing turn", () =>
+      turnLogs()
+        .slice(beforeMinRouting)
+        .find(
+          (entry) => entry.model === "gpt-6-sol-min" && entry.text.includes("Select the channel members who respond."),
+        ),
+    );
+    await settled(channelId3);
+    pass(
+      "Channel routing falls back to the lowest supported effort above none",
+      minRoutingEntry.effort === "minimal",
+      JSON.stringify({ model: minRoutingEntry.model, effort: minRoutingEntry.effort }),
     );
     await rm(hugeSummary, { force: true });
   }

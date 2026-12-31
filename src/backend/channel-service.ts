@@ -1740,7 +1740,8 @@ export class ChannelService {
                 lead,
                 prompt,
                 agents.filter((agent) => agent.id !== lead.id),
-                true,
+                false,
+                "none",
               )
               .pipe(Effect.mapError(channelFailure)),
           );

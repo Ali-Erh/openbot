@@ -40,6 +40,7 @@ export type ChannelTextModel = (
   prompt: string,
   fallbacks?: readonly AgentSummary[],
   background?: boolean,
+  effort?: "none",
 ) => Effect.Effect<string, ChannelOperationError>;
 export interface DeliveredChannelContext {
   throughSequence: number;

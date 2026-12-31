@@ -2161,7 +2161,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     });
     this.channels = new ChannelService(store.database, mailbox, new ChannelImages(store.channelImagesRoot), {
       agents: () => withoutWorkflowBuilder(this.listAgents()),
-      generate: (lead, prompt, fallbacks = [], background = false) =>
+      generate: (lead, prompt, fallbacks = [], background = false, effort?: "none") =>
         Effect.gen({ self: this }, function* () {
           const modelOf = (agent: AgentSummary) =>
             (background
@@ -2177,10 +2177,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             model = modelOf(fallback);
             selected = fallback;
           }
-          if (!model && Result.isSuccess(leadStarted) && this.#listPendingAtStart(lead.provider)) {
+          if (!model && !background && Result.isSuccess(leadStarted) && this.#listPendingAtStart(lead.provider)) {
             model = savedModelOption(lead);
             selected = lead;
-            logger.info("A channel helper uses the lead's saved model because its provider is still listing models.", {
+            logger.info("A channel routes with the lead's saved model because its provider is still listing models.", {
               provider: lead.provider,
               model: lead.model,
             });
@@ -2204,11 +2204,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               model: model.id,
               memberModel: selected.model,
             });
-          const turnModel = background
-            ? withBackgroundEffort(model, "none")
-            : model.id === selected.model
-              ? { ...model, defaultReasoningEffort: selected.reasoningEffort }
-              : model;
+          const turnModel =
+            background || effort === "none"
+              ? withBackgroundEffort(model, "none")
+              : model.id === selected.model
+                ? { ...model, defaultReasoningEffort: selected.reasoningEffort }
+                : model;
           const client = this.#providers.createProfileClient(selected.provider, selected.providerAccountId);
           if (!background) this.#usageLimits.tryStarted(selected.id);
           let providerError: { causeCode: CauseCode; message: string } | null = null;
