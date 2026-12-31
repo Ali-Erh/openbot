@@ -1920,6 +1920,10 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     const keyExtension = yield* Effect.acquireRelease(this.#keyExtension(), (extension) =>
       extension ? extension.close().pipe(Effect.ignore) : Effect.void,
     );
+    const efficiencyExtension = yield* Effect.acquireRelease(
+      createPiEfficiencyExtension(this.options.providerStateDirectory),
+      (extension) => extension.close().pipe(Effect.ignore),
+    );
     const rpc = new PiRpc(this.#redact, this.provider);
     let stopping = false;
     rpc.on("diagnostic", (text) => this.emit("diagnostic", text, { duringStop: stopping }));
@@ -1935,6 +1939,8 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
             "--no-tools",
             "--no-mcp",
             ...(keyExtension ? ["--extension", keyExtension.path] : []),
+            "--extension",
+            efficiencyExtension.path,
             "--session-dir",
             folder,
             "--fork",
