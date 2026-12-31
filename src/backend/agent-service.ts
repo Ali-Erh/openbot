@@ -2205,7 +2205,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               memberModel: selected.model,
             });
           const turnModel = background
-            ? withBackgroundEffort(model)
+            ? withBackgroundEffort(model, "none")
             : model.id === selected.model
               ? { ...model, defaultReasoningEffort: selected.reasoningEffort }
               : model;
