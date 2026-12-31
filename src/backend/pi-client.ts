@@ -54,6 +54,7 @@ import type { CustomProviderSource } from "./opencode-config";
 import type { ModelServiceTiers } from "./openrouter-service-tiers";
 import { PendingServerRequests } from "./pending-server-requests";
 import { createPiCustomEndpointExtension, piCustomEndpointSecrets } from "./pi-custom-endpoints";
+import { createPiEfficiencyExtension, type PiEfficiencyExtension } from "./pi-efficiency";
 import { createPiKeyExtension, writePiServiceTier } from "./pi-key-providers";
 import {
   createPiMcpExtension,
@@ -299,6 +300,7 @@ interface PiThread {
   mcp: LocalMcpSession;
   extension: PiMcpExtension;
   keyExtension: PiMcpExtension | null;
+  efficiencyExtension: PiEfficiencyExtension | null;
   deferredMcp: boolean;
   turn: PiTurn | null;
   closed: boolean;
@@ -464,7 +466,14 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
       if (keepSession) yield* keepEmptySession(thread.id);
       thread.mcp.close();
       yield* thread.extension.close();
-    }).pipe(Effect.ensuring(thread.keyExtension ? thread.keyExtension.close().pipe(Effect.orDie) : Effect.void));
+    }).pipe(
+      Effect.ensuring(
+        Effect.gen(function* () {
+          if (thread.keyExtension) yield* thread.keyExtension.close().pipe(Effect.orDie);
+          if (thread.efficiencyExtension) yield* thread.efficiencyExtension.close().pipe(Effect.orDie);
+        }),
+      ),
+    );
   });
 
   readonly releaseThread = Effect.fn("PiAgentClient.releaseThread")(function* (this: PiAgentClient, id: string) {
@@ -893,6 +902,7 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     let thread: PiThread | null = null;
     let extension: PiMcpExtension | null = null;
     let keyExtension: PiMcpExtension | null = null;
+    let efficiencyExtension: PiEfficiencyExtension | null = null;
     const rpc = new PiRpc(this.#redact, this.provider);
     let retained = false;
     const mcp = yield* this.#bridge
@@ -922,6 +932,9 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
       extension = yield* createPiMcpExtension(handoff.servers, mcp, this.options.providerStateDirectory, relay);
       for (const value of extension.secrets) this.#mcpValues.add(value);
       keyExtension = yield* this.#keyExtension();
+      efficiencyExtension = this.options.profileGeneration
+        ? null
+        : yield* createPiEfficiencyExtension(this.options.providerStateDirectory);
       const mcpServerKeys = piMcpServerKeys(handoff.servers);
       rpc.on("diagnostic", (text) => this.emit("diagnostic", text, { duringStop: thread?.closed ?? false }));
       rpc.on("record", (record) => {
@@ -948,6 +961,7 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
         ...(this.options.profileGeneration
           ? ["--no-tools", ...(withExtensions ? dialogGuard : ["--no-extensions"]), "--no-mcp"]
           : [...dialogGuard, "--extension", extension.path]),
+        ...(efficiencyExtension ? ["--extension", efficiencyExtension.path] : []),
       );
       if (!this.options.profileGeneration && process.platform === "win32")
         args.push(...(yield* piWindowsShellArguments(cwd, this.#environment())));
@@ -996,6 +1010,7 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
         mcp,
         extension,
         keyExtension,
+        efficiencyExtension,
         deferredMcp: !this.options.profileGeneration && Object.keys(handoff.servers).length > 0,
         turn: null,
         closed: false,
@@ -1026,6 +1041,7 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
           mcp.close();
           if (extension) yield* extension.close().pipe(Effect.orDie);
           if (keyExtension) yield* keyExtension.close().pipe(Effect.orDie);
+          if (efficiencyExtension) yield* efficiencyExtension.close().pipe(Effect.orDie);
         }),
       ),
     );
