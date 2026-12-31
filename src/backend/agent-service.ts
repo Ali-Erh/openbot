@@ -2177,10 +2177,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             model = modelOf(fallback);
             selected = fallback;
           }
-          if (!model && !background && Result.isSuccess(leadStarted) && this.#listPendingAtStart(lead.provider)) {
+          if (!model && Result.isSuccess(leadStarted) && this.#listPendingAtStart(lead.provider)) {
             model = savedModelOption(lead);
             selected = lead;
-            logger.info("A channel routes with the lead's saved model because its provider is still listing models.", {
+            logger.info("A channel helper uses the lead's saved model because its provider is still listing models.", {
               provider: lead.provider,
               model: lead.model,
             });
