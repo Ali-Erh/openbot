@@ -47,6 +47,7 @@ import { isFixedSourceText, matchingSourceKeys, type SourceMessages, sourceText 
 import { createOpenBotLogger } from "@openbot/logging";
 import type { CauseCode } from "@openbot/telemetry";
 import { Deferred, Effect, Exit, Fiber, Result, Schema, Scope } from "effect";
+import { isReasoningItemId } from "./agent/handoff-tool-steps";
 import { CHANNEL_LANGUAGE_RULE } from "./agent/openbot-personality";
 import { isNoUpdateMarkerText, isTextAnswer } from "./agent/routine-quiet-runs";
 import { setChannelFolderSource } from "./agent/workspace-sandbox";
@@ -4809,6 +4810,8 @@ function terminal(task: ChannelTask): boolean {
 const ACTIVE_ASSIGNMENT_STATES: readonly ChannelAssignment["state"][] = ["starting", "running", "queued"];
 const STOPPED_TASK_STATES: readonly ChannelTask["state"][] = ["paused", "failed", "cancelled"];
 function channelCandidate(message: ConversationMessage): boolean {
+  if (message.author === "assistant" && message.itemType === "commentary" && isReasoningItemId(message.id))
+    return false;
   return (
     message.author === "assistant" ||
     Boolean(message.questionPrompt) ||

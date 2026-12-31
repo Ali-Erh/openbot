@@ -16,6 +16,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { isString } from "@openbot/contracts/runtime-values";
 import { displayMessageReferences, type TeammatePrompt, teammatePrompts } from "./agent/delivery-content";
+import { isReasoningItemId } from "./agent/handoff-tool-steps";
 import {
   imageGenerationAspectRatio,
   imageGenerationFailure,
@@ -483,7 +484,7 @@ function isClaudeAnswer(message: ConversationMessage): boolean {
 }
 
 export function isClaudeReasoning(message: ConversationMessage): boolean {
-  return message.author === "assistant" && message.itemType === "commentary" && message.id.endsWith(":reasoning");
+  return message.author === "assistant" && message.itemType === "commentary" && isReasoningItemId(message.id);
 }
 
 export const LOST_BACKGROUND_WORK_TAG = "openbot_lost_background_work";

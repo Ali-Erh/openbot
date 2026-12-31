@@ -15,7 +15,7 @@ import {
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
 import { Context, Effect, Layer } from "effect";
-import { REASONING_ID } from "./agent/handoff-tool-steps";
+import { isReasoningItemId } from "./agent/handoff-tool-steps";
 import {
   CHANNEL_LANGUAGE_RULE,
   OPENBOT_CHANNEL_VOICE_RULE,
@@ -368,7 +368,7 @@ export function isTaskAnswer(message: ChannelMessage, taskId: string): boolean {
 }
 
 export function isMemberThinking({ message }: ChannelMessage): boolean {
-  return message.author === "assistant" && message.itemType === "commentary" && REASONING_ID.test(message.id);
+  return message.author === "assistant" && message.itemType === "commentary" && isReasoningItemId(message.id);
 }
 
 function cutText(text: string): string {
