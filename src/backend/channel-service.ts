@@ -47,6 +47,7 @@ import { isFixedSourceText, matchingSourceKeys, type SourceMessages, sourceText 
 import { createOpenBotLogger } from "@openbot/logging";
 import type { CauseCode } from "@openbot/telemetry";
 import { Deferred, Effect, Exit, Fiber, Result, Schema, Scope } from "effect";
+import { isReasoningItemId } from "./agent/handoff-tool-steps";
 import { CHANNEL_LANGUAGE_RULE } from "./agent/openbot-personality";
 import { isNoUpdateMarkerText, isTextAnswer } from "./agent/routine-quiet-runs";
 import { setChannelFolderSource } from "./agent/workspace-sandbox";
@@ -1739,6 +1740,8 @@ export class ChannelService {
                 lead,
                 prompt,
                 agents.filter((agent) => agent.id !== lead.id),
+                false,
+                "none",
               )
               .pipe(Effect.mapError(channelFailure)),
           );
@@ -3764,31 +3767,22 @@ export class ChannelService {
         typeof args.beforeSequence === "number" && Number.isSafeInteger(args.beforeSequence) && args.beforeSequence >= 0
           ? args.beforeSequence
           : undefined;
-      if (visible.filtered) {
-        const scanned = yield* channelSync(() =>
-          scanHistory(
-            this.store,
-            channelId,
-            reset,
-            beforeSequence,
-            (message) => !isMemberThinking(message) && visible.accept(message),
-          ),
-        );
-        const latest = yield* channelSync(() => this.store.messages(channelId, undefined, 1));
-        return boundedHistoryPage({
-          channel,
-          tasks,
-          messages: scanned.messages,
-          olderCursor: scanned.olderCursor,
-          throughSequence: latest[0]?.sequence ?? 0,
-        });
-      }
-      const page = yield* channelSync(() => this.store.page(channelId, beforeSequence));
-      const shown = page.messages.filter((message) => message.sequence > reset);
+      const scanned = yield* channelSync(() =>
+        scanHistory(
+          this.store,
+          channelId,
+          reset,
+          beforeSequence,
+          (message) => !isMemberThinking(message) && visible.accept(message),
+        ),
+      );
+      const latest = yield* channelSync(() => this.store.messages(channelId, undefined, 1));
       return boundedHistoryPage({
-        ...page,
-        messages: shown.filter((message) => !isMemberThinking(message)),
-        olderCursor: shown.length < page.messages.length ? null : page.olderCursor,
+        channel,
+        tasks,
+        messages: scanned.messages,
+        olderCursor: scanned.olderCursor,
+        throughSequence: latest[0]?.sequence ?? 0,
       });
     }
     const operationId = `tool:${turnId}:${callId}`;
@@ -4809,6 +4803,8 @@ function terminal(task: ChannelTask): boolean {
 const ACTIVE_ASSIGNMENT_STATES: readonly ChannelAssignment["state"][] = ["starting", "running", "queued"];
 const STOPPED_TASK_STATES: readonly ChannelTask["state"][] = ["paused", "failed", "cancelled"];
 function channelCandidate(message: ConversationMessage): boolean {
+  if (message.author === "assistant" && message.itemType === "commentary" && isReasoningItemId(message.id))
+    return false;
   return (
     message.author === "assistant" ||
     Boolean(message.questionPrompt) ||

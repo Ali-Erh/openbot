@@ -136,12 +136,18 @@ that is only behind `tool_call`. To check, count the `ToolSearch` calls in the b
 
 A toolless Claude call (`generateTextWithoutTools`) sends a plain system prompt and no tools in place
 of the `claude_code` preset. It also works with a subscription sign-in. Background calls use the
-lowest effort of the model above `none` (`withBackgroundEffort`). `scripts/background-call-bench.ts` measures the toolless
-calls of Claude and Codex.
+lowest effort of the model above `none` (`withBackgroundEffort`). Channel summaries and channel
+routing call `withBackgroundEffort(model, "none")`, so they prefer `none` and fall back to the lowest
+supported effort above `none`. A channel summary uses the smaller background model; channel routing
+keeps the lead's model. `scripts/background-call-bench.ts` measures the toolless calls of Claude and
+Codex.
 
 Pi adds its own system prompt, tools, and skill listing to each request of the Pi-based providers
-(`pi`, `inception`, `deepseek`, `openrouter`). The MCP extension of `pi-mcp.ts` removes Pi's `<docs>`
-section, which gives the paths of Pi's own documentation, from the copy of the messages that each
+(`pi`, `inception`, `deepseek`, `openrouter`). The efficiency extension of `pi-efficiency.ts` removes
+prior thinking replay for DeepSeek requests and compaction prompts, caps tool result text at 16,000
+characters in the request context only, and leaves other providers' thinking unchanged; the saved Pi
+session JSONL keeps the full tool result and thinking. The MCP extension of `pi-mcp.ts` removes Pi's
+`<docs>` section, which gives the paths of Pi's own documentation, from the copy of the messages that each
 request gets (`context_with_system`). It also adds a note to each result of Pi's own `tool_search`
 (`tool_result`): the note sends the agent to OpenBot's `tool_search` for OpenBot and browser tools. On
 an empty result, the note also says that the tools that an earlier search loaded stay loaded and are

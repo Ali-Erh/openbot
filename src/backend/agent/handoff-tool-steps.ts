@@ -5,7 +5,11 @@ import type { AgentClient } from "../agent-client";
 import { getArray, getRecord, getString, isRecord } from "../protocol";
 import { providerFailure, providerSync } from "../provider-client-effects";
 
-export const REASONING_ID = /:(?:reasoning|thought(?::\d+)?)$/u;
+export const REASONING_ID = /(?:^rs_.+|^reasoning[-:].+|:(?:reasoning|thinking|thought)(?::\d+)?$)/iu;
+
+export function isReasoningItemId(id: string | undefined): boolean {
+  return id !== undefined && REASONING_ID.test(id);
+}
 
 const STEP_LIMIT = 1_000;
 const OUTPUT_TAIL = 600;
@@ -61,7 +65,7 @@ function renderStep(item: DynamicRecord): string | null {
     }
     case "agentMessage": {
       const id = getString(item, "id") ?? "";
-      if (getString(item, "phase") !== "commentary" || REASONING_ID.test(id)) return null;
+      if (getString(item, "phase") !== "commentary" || isReasoningItemId(id)) return null;
       const text = getString(item, "text");
       return text?.trim() ? capturedNote(text) : null;
     }

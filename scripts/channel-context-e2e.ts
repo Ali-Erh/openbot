@@ -28,6 +28,7 @@ const fakeCodex = join(root, "codex");
 const fakeLog = join(root, "codex.jsonl");
 const release = join(root, "release");
 const holdSummary = join(root, "hold-summary");
+const hugeSummary = join(root, "huge-summary");
 
 process.env.HOME = home;
 process.env.CODEX_HOME = join(home, ".codex");
@@ -57,6 +58,7 @@ const measureMemory = (index: number) =>
   `Memory ${index}: ${"The release checklist needs a signed build and a tested database backup. ".repeat(6)}`;
 const MEASURE_REPLY = `Reply: ${"I checked this step and wrote down what is left to do. ".repeat(36)}`;
 const MEASURE_SUMMARY = `${SUMMARY_TEXT} ${"The members checked one more step of the plan. ".repeat(85)}`;
+const HUGE_SUMMARY_TEXT = `${SUMMARY_TEXT} ${"The members checked one more step of the plan. ".repeat(500)}`;
 
 const FAKE_CODEX = `#!/usr/bin/env node
 const { appendFileSync, existsSync } = require("node:fs");
@@ -67,6 +69,8 @@ if (process.argv.includes("--version")) {
 const LOG = ${JSON.stringify(fakeLog)};
 const RELEASE = ${JSON.stringify(release)};
 const HOLD_SUMMARY = ${JSON.stringify(holdSummary)};
+const HUGE_SUMMARY = ${JSON.stringify(hugeSummary)};
+const HUGE_SUMMARY_TEXT = ${JSON.stringify(HUGE_SUMMARY_TEXT)};
 const config = { config: { mcp_servers: {} }, layers: [{ name: { type: "user", file: "/fake/.codex/config.toml", profile: null }, version: "1", config: { mcp_servers: {} } }] };
 let buffer = "";
 let threads = 0;
@@ -99,7 +103,7 @@ const answer = (message) => {
     case "initialize": return write({ id: message.id, result: {} });
     case "account/read": return write({ id: message.id, result: { account: { type: "chatgpt", email: "codex@example.com" } } });
     case "account/rateLimits/read": return write({ id: message.id, result: { rateLimits: { limitId: "codex", primary: null, secondary: null }, rateLimitsByLimitId: null } });
-    case "model/list": return write({ id: message.id, result: { data: [{ model: "gpt-6-luna", displayName: "GPT-6 Luna" }, { model: "gpt-6-sol", displayName: "GPT-6 Sol" }] } });
+    case "model/list": return write({ id: message.id, result: { data: [{ model: "gpt-6-luna", displayName: "GPT-6 Luna", defaultReasoningEffort: "low", supportedReasoningEfforts: [{ reasoningEffort: "none" }, { reasoningEffort: "minimal" }, { reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }] }, { model: "gpt-6-sol", displayName: "GPT-6 Sol", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "none" }, { reasoningEffort: "minimal" }, { reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }] }, { model: "gpt-6-sol-min", displayName: "GPT-6 Sol Min", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "minimal" }, { reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }] }] } });
     case "plugin/list": return write({ id: message.id, result: { marketplaces: [] } });
     case "config/read": return write({ id: message.id, result: config });
     case "config/batchWrite": return write({ id: message.id, result: {} });
@@ -117,14 +121,24 @@ const answer = (message) => {
       const turnId = "turn-" + (++turns);
       const threadId = params.threadId;
       const text = (params.input || []).map((item) => item.text || "").join("\\n");
-      log({ threadId, turnId, text, model: params.model });
+      log({ threadId, turnId, text, model: params.model, effort: params.effort });
       write({ id: message.id, result: { turn: { id: turnId, status: "inProgress", items: [] } } });
       write({ method: "turn/started", params: { threadId, turn: { id: turnId } } });
       const assignment = (text.match(/Current assignment:\\n([^\\n]*)/) || [])[1] || "";
-      const reply = text.includes(${JSON.stringify(SUMMARY_REQUEST)})
-        ? ${JSON.stringify(MEASURE ? MEASURE_SUMMARY : SUMMARY_TEXT)}
-        : assignment.startsWith("MEASURE") ? ${JSON.stringify(MEASURE_REPLY)} : "Done.";
+      const routing = text.includes("Select the channel members who respond.");
+      const summarizing = text.includes(${JSON.stringify(SUMMARY_REQUEST)}) || text.includes("Shorten this channel summary");
+      const reply = routing
+        ? '{"agentIds":["m1"]}'
+        : summarizing
+          ? (existsSync(HUGE_SUMMARY) ? HUGE_SUMMARY_TEXT : ${JSON.stringify(MEASURE ? MEASURE_SUMMARY : SUMMARY_TEXT)})
+          : assignment.startsWith("MEASURE") ? ${JSON.stringify(MEASURE_REPLY)} : "Done.";
       const steps = [];
+      if (assignment.startsWith("REASON")) {
+        steps.push(() => write({ method: "item/completed", params: { threadId, turnId, item: { type: "agentMessage", id: "rs_reason_001", phase: "commentary", text: "SECRET_CODEX_REASONING" } } }));
+        steps.push(() => write({ method: "item/completed", params: { threadId, turnId, item: { type: "agentMessage", id: "reasoning-" + turnId, phase: "commentary", text: "SECRET_REASONING_PREFIX" } } }));
+        steps.push(() => write({ method: "item/completed", params: { threadId, turnId, item: { type: "agentMessage", id: turnId + ":thinking:0", phase: "commentary", text: "SECRET_PI_THINKING" } } }));
+        steps.push(() => write({ method: "item/completed", params: { threadId, turnId, item: { type: "agentMessage", id: "msg_visible_note_" + turns, phase: "commentary", text: "VISIBLE_COMMENTARY" } } }));
+      }
       if (assignment.startsWith("STUCK")) {
         for (let index = 0; index < 2; index++) {
           const item = { type: "contextCompaction", id: "compaction-" + turnId + "-" + index };
@@ -223,6 +237,7 @@ process.stdin.on("data", (chunk) => {
 interface TurnLog {
   threadId: string;
   model?: string;
+  effort?: string;
   turnId?: string;
   method?: string;
   text: string;
@@ -645,6 +660,12 @@ try {
       "The summary runs on the provider's smaller model",
       summaryModels.length === 1 && summaryModels[0] === "gpt-6-luna",
       JSON.stringify(summaryModels),
+    );
+    const summaryEfforts = [...new Set(summaryInputs().map((entry) => entry.effort))];
+    pass(
+      "The background summary uses no reasoning effort",
+      summaryEfforts.length === 1 && summaryEfforts[0] === "none",
+      JSON.stringify(summaryEfforts),
     );
     const leadModels = [
       ...new Set(
@@ -1196,6 +1217,246 @@ try {
     writeFileSync(release, "");
     await settled(channelId);
     channels().memories.deleteByText(channelId, scopedMemory.text);
+
+    const channelId2 = randomUUID();
+    await runCauseEffect(
+      channels().command(
+        {
+          type: "save",
+          operationId: randomUUID(),
+          channelId: channelId2,
+          draft: {
+            name: "reasoning-regression",
+            title: "",
+            instructions: "Ship the release.",
+            members: [lead, tester].map((agent) => ({ agentId: agent.id })),
+            leadAgentId: lead.id,
+          },
+        },
+        PERSON,
+      ),
+    );
+    const reasonPacket = await send(channelId2, lead.id, "REASON: check the stored reasoning rows.");
+    const storedAfterReason = messages(channelId2);
+    pass(
+      "Codex and Pi reasoning commentary items are not captured",
+      storedAfterReason.every(
+        (item) =>
+          !item.message.text.startsWith("SECRET_") &&
+          !item.id.startsWith("rs_") &&
+          !item.id.startsWith("reasoning-") &&
+          !item.id.includes(":thinking:"),
+      ) && storedAfterReason.some((item) => item.message.text === "VISIBLE_COMMENTARY"),
+      storedAfterReason.map((item) => `${item.id}:${item.message.text.slice(0, 30)}`).join(" | "),
+    );
+    pass(
+      "Captured reasoning commentary is absent from the packet",
+      !reasonPacket.includes("SECRET_CODEX_REASONING") &&
+        !reasonPacket.includes("SECRET_REASONING_PREFIX") &&
+        !reasonPacket.includes("SECRET_PI_THINKING"),
+      String(reasonPacket.length),
+    );
+
+    const mixedTime = new Date().toISOString();
+    const mixedEntry = (id: string, text: string, itemType?: "commentary"): ChannelMessage => ({
+      id,
+      channelId: channelId2,
+      sequence: 0,
+      author: { kind: "agent", id: lead.id, name: lead.name },
+      taskId: null,
+      superseded: false,
+      message: {
+        id,
+        author: "assistant",
+        text,
+        createdAt: mixedTime,
+        status: "completed",
+        ...(itemType ? { itemType } : {}),
+      },
+    });
+    const mixedRows: ChannelMessage[] = [];
+    for (let index = 0; index < 110; index++) {
+      mixedRows.push(mixedEntry(`msg_mixed_${index}`, `MIXED_NORMAL_${index}`));
+      if (index < 105) {
+        const id =
+          index % 3 === 0
+            ? `rs_stored_${index}`
+            : index % 3 === 1
+              ? `reasoning-stored_${index}`
+              : `stored:thinking:${index}`;
+        mixedRows.push(mixedEntry(id, `SECRET_STORED_REASONING_${index}`, "commentary"));
+      }
+    }
+    channels().store.update(channels().store.get(channelId2), { messages: mixedRows });
+    await rm(release, { force: true });
+    const holdPacket2 = await send(channelId2, tester.id, "HOLD: read the many reasoning rows.", null, true);
+    const assignment2 = await waitFor("the HOLD turn on the reasoning channel", () =>
+      channels()
+        .store.assignments(channelId2)
+        .find(
+          (item) =>
+            item.agentId === tester.id &&
+            item.turnId &&
+            channels()
+              .store.tasks(channelId2)
+              .some((task) => task.id === item.taskId && task.state === "running"),
+        ),
+    );
+    const turnId2 = assignment2.turnId ?? "";
+    const history2 = (args: Record<string, string | number>) =>
+      runCauseEffect(channels().tool(channelId2, tester.id, turnId2, randomUUID(), "channel_history", args));
+    const mixedPage = await history2({});
+    assert.ok(isPage(mixedPage), "channel_history gave no page on the reasoning channel.");
+    pass(
+      "channel_history skips more than 100 stored reasoning rows to fill the page",
+      mixedPage.messages.length > 60 &&
+        mixedPage.olderCursor !== null &&
+        mixedPage.olderCursor === mixedPage.messages[0]?.sequence &&
+        mixedPage.messages.every((message) => !message.message.text.startsWith("SECRET_")) &&
+        mixedPage.messages.some((message) => message.id === "msg_mixed_50") &&
+        mixedPage.messages.some((message) => message.id === "msg_mixed_109") &&
+        !holdPacket2.includes("SECRET_") &&
+        holdPacket2.includes("MIXED_NORMAL_"),
+      `messages=${mixedPage.messages.length} older=${String(mixedPage.olderCursor)} packet=${holdPacket2.length}`,
+    );
+    const mixedOlder = await history2({ beforeSequence: mixedPage.olderCursor ?? 0 });
+    assert.ok(isPage(mixedOlder), "channel_history gave no older page on the reasoning channel.");
+    pass(
+      "channel_history continues before the first page after reasoning rows",
+      mixedOlder.messages.length > 0 &&
+        mixedOlder.messages.every(
+          (message) => message.sequence < (mixedPage.olderCursor ?? 0) && !message.message.text.startsWith("SECRET_"),
+        ),
+      `older=${mixedOlder.messages.length}`,
+    );
+    const hiddenReasoning = await history2({ messageId: "rs_stored_0" }).then(
+      () => null,
+      (error: unknown) => String(error),
+    );
+    pass("channel_history refuses a stored reasoning message id", hiddenReasoning !== null);
+
+    writeFileSync(release, "");
+    await settled(channelId2);
+    const longRows = Array.from({ length: 4 }, (_, index) =>
+      mixedEntry(`msg_mixed_long_${index}`, `LONG_MIXED_${index}: ${"the release needs one more check. ".repeat(180)}`),
+    );
+    channels().store.update(channels().store.get(channelId2), { messages: longRows });
+    writeFileSync(hugeSummary, "");
+    const beforeMixedSummary = channels().store.summary(channelId2);
+    const summaryLogStart = turnLogs().length;
+    await send(channelId2, lead.id, "Summarize where we are.");
+    const bounded = await waitFor("the bounded summary on the reasoning channel", () => {
+      const summary = channels().store.summary(channelId2);
+      return summary.version > beforeMixedSummary.version ? summary : null;
+    });
+    const mixedSummaryLogs = turnLogs()
+      .slice(summaryLogStart)
+      .filter((entry) => entry.text.includes(SUMMARY_REQUEST) || entry.text.includes("Shorten this channel summary"));
+    pass(
+      "An overlong channel summary is bounded after one shorten call",
+      bounded.text.length === 12_000 &&
+        bounded.text.includes("Use channel_history for older details") &&
+        mixedSummaryLogs.length === 2,
+      `summary=${bounded.text.length} calls=${mixedSummaryLogs.length}`,
+    );
+    pass(
+      "Channel summaries exclude stored reasoning rows and use no reasoning effort",
+      mixedSummaryLogs.every(
+        (entry) =>
+          entry.effort === "none" &&
+          !entry.text.includes("SECRET_STORED_REASONING") &&
+          !entry.text.includes("SECRET_CODEX_REASONING"),
+      ) && mixedSummaryLogs.some((entry) => entry.text.includes("MIXED_NORMAL_")),
+      JSON.stringify(mixedSummaryLogs.map((entry) => ({ effort: entry.effort, chars: entry.text.length }))),
+    );
+
+    channels().store.update(channels().store.get(channelId2), {
+      messages: [
+        mixedEntry("rs_routing_secret", "SECRET_ROUTING_REASONING", "commentary"),
+        mixedEntry("msg_routing_visible", "VISIBLE_ROUTING_NORMAL"),
+      ],
+    });
+    const beforeRouting = turnLogs().length;
+    await runCauseEffect(
+      channels().command(
+        {
+          type: "send",
+          operationId: randomUUID(),
+          channelId: channelId2,
+          text: "Route this project question to the right member.",
+          recipientAgentId: null,
+          replyToMessageId: null,
+          attachmentDraftIds: [],
+        },
+        PERSON,
+      ),
+    );
+    const routingEntry = await waitFor("the channel routing turn", () =>
+      turnLogs()
+        .slice(beforeRouting)
+        .find((entry) => entry.text.includes("Select the channel members who respond.")),
+    );
+    await settled(channelId2);
+    pass(
+      "Channel routing uses the lead model and no reasoning effort",
+      routingEntry.model === "gpt-6-sol" && routingEntry.effort === "none",
+      JSON.stringify({ model: routingEntry.model, effort: routingEntry.effort }),
+    );
+    pass(
+      "Channel routing excludes stored reasoning rows",
+      !routingEntry.text.includes("SECRET_ROUTING_REASONING") &&
+        !routingEntry.text.includes("SECRET_STORED_REASONING") &&
+        routingEntry.text.includes("VISIBLE_ROUTING_NORMAL"),
+      String(routingEntry.text.length),
+    );
+    const minLead = await create("Minlead", "gpt-6-sol-min");
+    const channelId3 = randomUUID();
+    await runCauseEffect(
+      channels().command(
+        {
+          type: "save",
+          operationId: randomUUID(),
+          channelId: channelId3,
+          draft: {
+            name: "min-effort-routing",
+            title: "",
+            instructions: "Ship the release.",
+            members: [minLead, tester].map((agent) => ({ agentId: agent.id })),
+            leadAgentId: minLead.id,
+          },
+        },
+        PERSON,
+      ),
+    );
+    const beforeMinRouting = turnLogs().length;
+    await runCauseEffect(
+      channels().command(
+        {
+          type: "send",
+          operationId: randomUUID(),
+          channelId: channelId3,
+          text: "Route this project question to the right member.",
+          recipientAgentId: null,
+          replyToMessageId: null,
+          attachmentDraftIds: [],
+        },
+        PERSON,
+      ),
+    );
+    const minRoutingEntry = await waitFor("the fallback routing turn", () =>
+      turnLogs()
+        .slice(beforeMinRouting)
+        .find(
+          (entry) => entry.model === "gpt-6-sol-min" && entry.text.includes("Select the channel members who respond."),
+        ),
+    );
+    await settled(channelId3);
+    pass(
+      "Channel routing falls back to the lowest supported effort above none",
+      minRoutingEntry.effort === "minimal",
+      JSON.stringify({ model: minRoutingEntry.model, effort: minRoutingEntry.effort }),
+    );
+    await rm(hugeSummary, { force: true });
   }
   report.passed = true;
 } catch (error) {
